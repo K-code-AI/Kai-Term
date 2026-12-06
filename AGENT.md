@@ -10,7 +10,7 @@ Kai-Term is a native Linux terminal workspace: a VT terminal emulator, a dual-pa
 - Tests: `ctest` in `build` is 30 tests; 29 pass. `app-window` fails 2 of its 392 checks —
   the theme editor's 22-colour list at 900×560 — and it is a font-metric assumption of this
   machine, not a regression (the list needs a 600px-tall window here). Last full run
-  2026-12-06, after the tabs size-limit change recorded in Current Task.
+  2026-12-06, after the whole-window close question recorded in Current Task.
 - Everything through the 2026-11-19 documentation audit is committed and pushed to
   `origin/main`. The 2026-11-19 config split, colour picker, body settings, the
   full-screen resize-loop fix, the config-wins colour authority, the palette-colours-after-
@@ -95,6 +95,24 @@ share, as before. The refusal flows the way refusals already flow — an Error f
 in `tests/session.cpp` (the `cramped-view` and `cramped-side` blocks): three places made in
 a 24×3 session, the switch back refused twice, then taken after a resize to 24×80; and a
 24×2 side-by-side session still refusing a new place.
+
+Also 2026-12-06, the roadmap's "one question for the whole window, not one per shell":
+the close question now names every program out front in the window, not only the first
+place's. The daemon's `describe` walks the record's shells in tab order and asks each
+one's process group — `foregroundJob`, the same call `sessionHasWork` already makes —
+what is running in it, deduplicating names, and the list travels as a new `foregrounds`
+field on the session info. It is additive, so protocol version 3 stands: an old daemon's
+single `foreground` arrives through a fallback in `decodeSessionInfo`, and old clients
+ignore the field they do not know. `closeQuestion` grew a vector shape that joins the
+names ("vim and make", "vim, make and cargo") with the right verb, and the window's
+`runningPrograms()` prefers the daemon's list over its own shell's answer. The same
+program in two places is work in two places and a name said once: the question reads
+"Quit while sleep is running?" whether one place or two are busy with it. `kai-term
+list` and the session menu keep reading the single `foreground`, which is now the first
+of the names rather than only the first place's. Tested in `tests/session.cpp` (the
+`whole-window` and `same-name` blocks: two programs in tab order, one name for a program
+in both) and `tests/close_prompt.cpp` (the joined-name questions); the window's own
+close-trace checks in `tests/app_window.cpp` still hold for the single-shell case.
 
 Suite state on this machine: 29 of 30 ctest tests pass. `app-window` fails 2 of its 392
 checks — the theme editor's 22-colour list at 900×560 — and it is a font-metric

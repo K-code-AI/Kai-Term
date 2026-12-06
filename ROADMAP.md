@@ -253,8 +253,12 @@ Done:
   the close button asks first — Yes, No, or Save Session — because the switch ends
   that shell.
 - Closing a window with something running asks — Yes, No, or Save Session, in that
-  order, inside the terminal — and names the program, from the process group the
-  terminal owns. Nothing is asked about a shell at a prompt. A kept session with
+  order, inside the terminal — and names every program out front, from the process
+  group each place owns, so one question covers the whole window: a build in the third
+  place is asked about, not only a program in the first (2026-12-06; before that the
+  question named only the first place's program, and a session busy in its second pane
+  read "at a prompt" to the window about to close it). Nothing is asked about a shell
+  at a prompt. A kept session with
   something running is asked about like any other; what being kept changes is whether
   Save Session is offered, not whether the window asks. Kaida found the old rule by
   closing two of those without being asked, which is the sort of thing a rule should
@@ -340,11 +344,7 @@ Needed:
   its cursor by absolute address, so a real line wants the view to emulate the screen —
   keep a model and repaint it a row down — rather than relay bytes. That is its own
   piece of work, not a coat of paint on the relay.
-- One question for the whole window, not one per shell: Old-Term counts every session in
-  the window that has something in its foreground group and names each of them, so a
-  window with four panes asks once about all four. That wants the tabs and splits above
-  to exist first — today a window holds exactly one shell, and asking about all of them
-  and asking about this one are the same question.
+
 ### Replacing tmux — agreed with Kaida on 2026-11-21
 
 The goal said out loud, because it changes what several of these features are *for*: kai-term
@@ -398,9 +398,12 @@ The order, and the reason each step is where it is:
    a session does this on its own; one handed a connection shows exactly the place it was given.
 
    Still here: the dividers from `dividerRects()`, and a drag of one divider at a time going to
-   `resizeDivider`. Also not yet here, and deliberately left for after the two-place drawing
-   worked: more than two places in one window, a cursor or selection of its own in each half,
-   and history in a neighbour's half (a neighbour paints its live screen, not its scrollback).
+   `resizeDivider`. What came after the two places (2026-11-24, with the scroll work alongside):
+   more than two places in one window — every place the bar names is painted, three and four at
+   a time — a cursor and a selection of its own in the place being looked at while the
+   neighbours show their own text untouched, and history in a neighbour's half: a place left
+   behind keeps its scroll, so the neighbour paints what was walked away from rather than a
+   blank half or the live bottom.
 3. **Tabs and windows** — **Ctrl+Shift+N** a new tab, **Ctrl+Shift+H** between side-by-side
    and a tab view, both reserved since 2026-11-17 so nothing else could take them. Both keys
    are wired (2026-11-23): `NewPane`, `ClosePane` and `SetViewMode` on the wire, refused out

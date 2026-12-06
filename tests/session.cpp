@@ -2018,6 +2018,70 @@ int main() {
     }
 
     {
+        // One question for the whole window: the listing has to say about every place,
+        // not just the first. A session with a build running in its second pane used to
+        // read "at a prompt" to the window about to close it, which is how a close came
+        // to ask nothing over a busy session and throw the build away.
+        expect("a session with two places", createSession("whole-window"));
+        const std::string split_message =
+            giveLayout("whole-window", "split left-right 0.5\n  pane\n  pane\n");
+        expect("the arrangement is accepted (" + split_message + ")", split_message.empty());
+        expect("and the session is running two shells", listedPanes("whole-window") == 2);
+
+        auto findInfo = [](const std::string& name) {
+            SessionInfo missing;
+            missing.alive = false;
+            for (const SessionInfo& info : listed()) {
+                if (info.name == name)
+                    return info;
+            }
+            return missing;
+        };
+
+        // Two different programs, so the order is checkable: the first place runs one,
+        // the second another, and the listing has to name both in tab order.
+        expect("the first place is told to sleep", sendPane("whole-window", 0, "sleep 30\n"));
+        expect("and the second to run cat", sendPane("whole-window", 1, "cat\n"));
+        bool both_named = false;
+        for (int attempt = 0; attempt < 100 && !both_named; ++attempt) {
+            const SessionInfo info = findInfo("whole-window");
+            both_named = info.foregrounds.size() == 2 && info.foregrounds[0] == "sleep" &&
+                         info.foregrounds[1] == "cat";
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+        const SessionInfo two_places = findInfo("whole-window");
+        expect("the listing names every program out front, in tab order",
+               two_places.foregrounds.size() == 2 && two_places.foregrounds[0] == "sleep" &&
+                   two_places.foregrounds[1] == "cat");
+        expect("and the one a menu shows is the first of them",
+               two_places.foreground == "sleep");
+
+        // The same program in both places is work in two places and a name said once:
+        // the question reads "Quit while sleep is running?" whether one pane or two are
+        // busy with it.
+        expect("a second session to split", createSession("same-name"));
+        const std::string same_message =
+            giveLayout("same-name", "split left-right 0.5\n  pane\n  pane\n");
+        expect("and its arrangement is accepted (" + same_message + ")", same_message.empty());
+        expect("both of its places are told to sleep",
+               sendPane("same-name", 0, "sleep 30\n") && sendPane("same-name", 1, "sleep 31\n"));
+        bool one_named = false;
+        for (int attempt = 0; attempt < 100 && !one_named; ++attempt) {
+            const SessionInfo info = findInfo("same-name");
+            one_named = info.foregrounds.size() == 1 && info.foregrounds[0] == "sleep";
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+        // Waited for a name to appear, then a moment more: if the second sleep had not
+        // been counted once, it would be in the list by now and the check below would
+        // see two. A name that never appears fails the check too.
+        std::this_thread::sleep_for(std::chrono::milliseconds(400));
+        const SessionInfo same = findInfo("same-name");
+        expect("the same program in two places is named once",
+               same.foregrounds.size() == 1 && same.foregrounds[0] == "sleep");
+        expect("and the first-place name is the one a menu shows", same.foreground == "sleep");
+    }
+
+    {
         // Ids. A listing that sorts w1, w10, w11 is alphabetical and no use as a
         // history, and a shell nobody named still has to be pointable at.
         std::string error;

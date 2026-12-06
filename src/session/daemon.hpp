@@ -152,7 +152,42 @@ struct SessionInfo {
     bool alive = true;
     bool saved = true;
     std::string foreground; // what is running out front, when it is not just the shell
+    // Every program running out front across the session's places, in tab order, each
+    // named once. A window with four panes asks about all four at once, and a listing
+    // that read the first shell alone would tell it a build going in the second pane is
+    // a prompt — which is how a close came to ask nothing over a busy session.
+    std::vector<std::string> foregrounds;
 };
+
+// Several program names in one field value, separated the way the tab listing separates
+// its cells. A name comes from an executable's comm, which cannot hold a newline, so a
+// plain separator needs no escaping beyond what a field value already gets.
+inline std::string encodeNameList(const std::vector<std::string>& names) {
+    std::string joined;
+    for (size_t i = 0; i < names.size(); ++i) {
+        if (i != 0)
+            joined += ";";
+        joined += names[i];
+    }
+    return joined;
+}
+
+inline std::vector<std::string> decodeNameList(std::string_view joined) {
+    std::vector<std::string> names;
+    size_t start = 0;
+    while (start <= joined.size()) {
+        const size_t sep = joined.find(';', start);
+        if (sep == std::string_view::npos) {
+            if (start < joined.size())
+                names.emplace_back(joined.substr(start));
+            break;
+        }
+        if (sep > start)
+            names.emplace_back(joined.substr(start, sep - start));
+        start = sep + 1;
+    }
+    return names;
+}
 
 inline Fields encodeSessionInfo(const SessionInfo& info) {
     return {
@@ -168,6 +203,7 @@ inline Fields encodeSessionInfo(const SessionInfo& info) {
         {"alive", info.alive ? "1" : "0"},
         {"saved", info.saved ? "1" : "0"},
         {"foreground", info.foreground},
+        {"foregrounds", encodeNameList(info.foregrounds)},
     };
 }
 
@@ -185,6 +221,12 @@ inline SessionInfo decodeSessionInfo(const Fields& fields) {
     info.alive = fieldValue(fields, "alive", "1") != "0";
     info.saved = fieldValue(fields, "saved", "1") != "0";
     info.foreground = fieldValue(fields, "foreground");
+    info.foregrounds = decodeNameList(fieldValue(fields, "foregrounds"));
+    // A daemon from before the every-place listing spoke only `foreground`, the first
+    // shell's program if any. That one name is the whole truth it has, and a window that
+    // read the absent field as silence would close over a build without asking.
+    if (info.foregrounds.empty() && !info.foreground.empty())
+        info.foregrounds.push_back(info.foreground);
     return info;
 }
 
@@ -715,9 +757,10 @@ private:
             std::atomic<bool> dead{false};
         };
 
-        // One shell per pane. Exactly one today, because the session's tree has one leaf
-        // until somebody splits it, which is why the accessor below is allowed to mean "the"
-        // shell: the moment the tree can hold a second leaf, callers name the one they want.
+        // One shell per pane. A session used to *be* exactly one of these; a window can
+        // hold several now, so every reader of the list walks the panes it has rather
+        // than assuming there is one — the accessor below is for the one fact a listing
+        // still says about a session as a whole, its pid.
         std::vector<std::shared_ptr<Shell>> shells;
         mutable std::mutex shells_mutex;
 
@@ -835,12 +878,14 @@ private:
         {
             std::lock_guard<std::mutex> lock(record.clients_mutex);
             info.clients = static_cast<int>(record.clients.size());
+        }
+        std::vector<std::shared_ptr<Record::Shell>> shells;
         {
             std::lock_guard<std::mutex> lock(record.shells_mutex);
-            info.panes = static_cast<int>(record.shells.size());
+            shells = record.shells;
+            info.panes = static_cast<int>(shells.size());
         }
         info.focused = record.focus_slot;
-        }
         // The reader thread reaps, so by the time anyone asks the child may be gone;
         // a listing that shows the pid of something already reaped would be a pid
         // that could belong to anything by then.
@@ -852,14 +897,29 @@ private:
         // Asked for on every listing, which is how often anyone looks. Asking the
         // kernel costs a syscall and answers a question no amount of bookkeeping
         // inside the daemon could: whether something is running out there right now.
-        info.foreground = shell && shell->pty
-                              ? foregroundJob(shell->pty->master(), shell->pty->child())
-                              : std::string();
+        // Asked of every place, not just the first: the question a close asks is
+        // whether work is being thrown away, and work in the second pane is work,
+        // where the old listing — which read the first shell alone — said "at a
+        // prompt" about a session with a build going in its second place.
+        std::stable_sort(shells.begin(), shells.end(),
+                         [](const std::shared_ptr<Record::Shell>& a,
+                            const std::shared_ptr<Record::Shell>& b) {
+                             return a->slot < b->slot;
+                         });
+        for (const std::shared_ptr<Record::Shell>& pane : shells) {
+            if (!pane || !pane->pty)
+                continue;
+            const std::string job = foregroundJob(pane->pty->master(), pane->pty->child());
+            if (job.empty())
+                continue;
+            if (std::find(info.foregrounds.begin(), info.foregrounds.end(), job) ==
+                info.foregrounds.end())
+                info.foregrounds.push_back(job);
+        }
+        info.foreground = info.foregrounds.empty() ? std::string() : info.foregrounds.front();
         return info;
     }
 
-    // Make the shell go away. The master stays open so the reader can see the end of
-    // the stream and close it itself.
     // Whether anything is actually running in a session: any one of its places whose
     // foreground job is not just the shell sitting at a prompt. A session with nothing
     // running is a shell waiting for typing, which is nothing a person could come back to.
@@ -891,6 +951,8 @@ private:
         halt(*record);
     }
 
+    // Make the shell go away. The master stays open so the reader can see the end of
+    // the stream and close it itself.
     void halt(Record& record) {
         record.stopping = true;
         std::lock_guard<std::mutex> lock(record.shells_mutex);

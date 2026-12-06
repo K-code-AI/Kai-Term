@@ -279,19 +279,30 @@ public:
     // is one by definition, and a fresh window is not one until the keybind says so.
     bool sessionKept() const { return session_kept_; }
 
-    // What the close prompt would be about: the program running out front, or empty
-    // when the shell is sitting at a prompt. A shell running in this process can be
-    // asked directly; a session lives in the daemon, which is where the question has to
-    // be asked.
-    std::string runningProgram() const {
-        if (session_.empty())
-            return foregroundProgram();
+    // What the close prompt would be about: every program running out front in the
+    // session's places, or empty when every shell sits at a prompt. A window with four
+    // panes asks once about all four — one question, every name in it — where the old
+    // answer read the first shell alone and stayed silent about the rest. A shell
+    // running in this process can be asked directly; a session lives in the daemon,
+    // which is where the question has to be asked.
+    std::vector<std::string> runningPrograms() const {
+        if (session_.empty()) {
+            const std::string own = foregroundProgram();
+            return own.empty() ? std::vector<std::string>{} : std::vector<std::string>{own};
+        }
         std::string error;
         for (const SessionInfo& info : listSessions(error)) {
             if (info.name == session_)
-                return info.foreground;
+                return info.foregrounds; // a daemon from before the listing names one here too
         }
         return {};
+    }
+
+    // The first of them, for the places that want one name and nothing else. Empty
+    // when nothing is running out front.
+    std::string runningProgram() const {
+        const std::vector<std::string> all = runningPrograms();
+        return all.empty() ? std::string() : all.front();
     }
     // Called after the window is showing a different session, so whoever set the title
     // can set it again.
@@ -534,11 +545,13 @@ protected:
         const ConfirmPolicy policy = closePolicy();
         // Never means never, so it does not go and ask the daemon what is running just to
         // conclude that it will not say so.
-        const std::string running = policy == ConfirmPolicy::Never ? std::string() : runningProgram();
+        const std::vector<std::string> running =
+            policy == ConfirmPolicy::Never ? std::vector<std::string>{} : runningPrograms();
         const std::string question = closeQuestion(running, policy);
         if (tracingClose()) {
             traceClose("session '" + session_ + "' kept=" + (session_kept_ ? "yes" : "no") +
-                       ", policy=" + policyWord(policy) + ", running='" + running + "', " +
+                       ", policy=" + policyWord(policy) +
+                       ", running='" + joinRunningNames(running) + "', " +
                        (question.empty() ? "nothing to ask" : "would ask: " + question));
             // Only asked for when it is being traced: this is another round trip to the
             // daemon, in the middle of a close, for the sake of a line nobody normally reads.

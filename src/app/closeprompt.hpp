@@ -8,6 +8,7 @@
 // person and the buttons. Nothing here knows about Qt.
 
 #include <string>
+#include <vector>
 
 namespace kai {
 
@@ -38,6 +39,21 @@ inline ConfirmPolicy confirmPolicy(const std::string& setting) {
 // callback — see `AppWindow::closeEvent` — and one-off answers do not need a
 // type. The words worth testing are the ones below.
 
+// The names joined the way a sentence joins them: one on its own, two with "and"
+// between, three or more with commas and "and" before the last. A window with four
+// panes asks once about all four, and the question has to read like a question.
+inline std::string joinRunningNames(const std::vector<std::string>& names) {
+    if (names.size() <= 1)
+        return names.empty() ? std::string() : names.front();
+    if (names.size() == 2)
+        return names.front() + " and " + names.back();
+    std::string joined;
+    for (size_t i = 0; i + 1 < names.size(); ++i)
+        joined += (i == 0 ? std::string() : ", ") + names[i];
+    joined += " and " + names.back();
+    return joined;
+}
+
 // The question to ask before closing, or empty when closing loses nothing and should
 // simply happen.
 //
@@ -54,20 +70,34 @@ inline ConfirmPolicy confirmPolicy(const std::string& setting) {
 // shell, not that the window may throw away whatever is running inside it on the way out.
 // Being kept changes only whether the Save Session button is offered, which on a kept
 // session would be a second way to press the first one. It does not buy silence.
-inline std::string closeQuestion(const std::string& running_program,
+//
+// The question is about the whole window, not about one shell: a session with places
+// running several programs names each of them, because the question underneath is
+// "am I throwing away work", and work in the second pane is work. The old version read
+// the first shell alone and stayed silent about the rest — a window with a build going
+// in its second place was asked about nothing at all.
+inline std::string closeQuestion(const std::vector<std::string>& running_programs,
                                  ConfirmPolicy policy = ConfirmPolicy::Running) {
     if (policy == ConfirmPolicy::Never)
         return {};
-    if (policy == ConfirmPolicy::Always) {
+    if (running_programs.empty()) {
         // Asked regardless, so the question has to be the one that is true either way.
         // "Quit while nothing is running?" is not a question, and naming no program is
         // honest about a window that is holding a shell at a prompt.
-        return running_program.empty() ? "Quit Kai-Term?"
-                                       : "Quit while " + running_program + " is running?";
+        return policy == ConfirmPolicy::Always ? "Quit Kai-Term?" : std::string();
     }
-    if (running_program.empty())
-        return {};
-    return "Quit while " + running_program + " is running?";
+    return "Quit while " + joinRunningNames(running_programs) + " " +
+           (running_programs.size() == 1 ? "is" : "are") + " running?";
+}
+
+// One program, the window's own shell: the same question, for the case where there is
+// exactly one place and its name is already to hand.
+inline std::string closeQuestion(const std::string& running_program,
+                                 ConfirmPolicy policy = ConfirmPolicy::Running) {
+    return closeQuestion(running_program.empty()
+                             ? std::vector<std::string>{}
+                             : std::vector<std::string>{running_program},
+                         policy);
 }
 
 // Saving a session is only on the menu when there is a session for the daemon to hold

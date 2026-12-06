@@ -12,6 +12,7 @@
 
 #include <iostream>
 #include <string>
+#include <vector>
 
 using namespace kai;
 
@@ -50,6 +51,31 @@ int main() {
                question.rfind("Quit while ", 0) == 0);
         expect("and it is a question", question.back() == '?');
         expect("an empty program name never produces one", closeQuestion("").empty());
+    }
+    {
+        // One question for the whole window: a session with places running several
+        // programs asks once, and names each of them. The old question read the first
+        // shell alone, so a window with a build going in its second place was asked
+        // about nothing at all — and closing threw the build away without a word.
+        const std::vector<std::string> one{"make"};
+        expect("one place running is asked about in the singular",
+               closeQuestion(one) == "Quit while make is running?");
+
+        const std::vector<std::string> two{"vim", "make"};
+        expect("two are joined with and, and the verb is plural",
+               closeQuestion(two) == "Quit while vim and make are running?");
+
+        const std::vector<std::string> three{"vim", "make", "cargo"};
+        expect("three read as a list with and before the last",
+               closeQuestion(three) == "Quit while vim, make and cargo are running?");
+
+        const std::vector<std::string> none{};
+        expect("nothing running in any place is nothing to ask about",
+               closeQuestion(none).empty());
+        expect("and never is silent about all of them",
+               closeQuestion(three, ConfirmPolicy::Never).empty());
+        expect("while always asks even then, without naming a program",
+               closeQuestion(none, ConfirmPolicy::Always) == "Quit Kai-Term?");
     }
     {
         expect("saving is offered when there is a session to save",
