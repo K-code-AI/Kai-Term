@@ -152,13 +152,19 @@ public:
     // room in that direction at the size given. Room is asked about rather than assumed: a
     // ten-column window is a real thing, and a split that leaves a zero-cell pane is a
     // window with a pane nobody can see, reach, or close by pointing at.
-    int splitPane(int pane, Split how, int rows, int cols, double ratio = 0.5) {
+    int splitPane(int pane, Split how, int rows, int cols, double ratio = 0.5,
+                  bool cramped_ok = false) {
         const int at = nodeIndexOfPane(pane);
         if (at == kNil)
             return kNil;
         const CellRect here = rectOf(pane, rows, cols);
         const int extent = how == Split::LeftRight ? here.cols : here.rows;
-        if (extent < 2 * kMinPaneCells + 1)
+        // Room is asked about before anything is added, unless the caller says a cramped
+        // split is allowed: in the tabs view every place fills the window, so the cells a
+        // place would have side by side are no reason to refuse a new one. The tree keeps
+        // the shape for the day the view goes back to sharing the screen, and the room is
+        // asked about on the way back, where the cells are real again.
+        if (!cramped_ok && extent < 2 * kMinPaneCells + 1)
             return kNil;
 
         // Where the pane sits is asked before anything is added, because the branch about

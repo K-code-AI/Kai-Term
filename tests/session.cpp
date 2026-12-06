@@ -1443,6 +1443,140 @@ int main() {
     }
 
     {
+        // Kaida: "we should not be limited by size when spawning tabs in tab view. just
+        // restrict going back in side-by-side view if there is not enough space to switch
+        // with a refusal message."
+        //
+        // In the tabs view every place fills the window, so a new place is never refused
+        // for want of room — not even where the tree says the cells are too small to
+        // share. The room is asked about on the way back to side by side instead, where a
+        // pane with no cells would be a blank nobody can see, type into, or close.
+        auto tabs_say = [](TestClient& viewer, int panes, const std::string& mode) {
+            for (int attempt = 0; attempt < 80; ++attempt) {
+                struct pollfd pfd {viewer.fd, POLLIN, 0};
+                if (::poll(&pfd, 1, 100) > 0) {
+                    char buf[8192];
+                    const ssize_t n = readSome(viewer.fd, buf, sizeof(buf));
+                    if (n > 0)
+                        viewer.reader.append(std::string_view(buf, static_cast<std::size_t>(n)));
+                }
+                Frame frame;
+                while (viewer.reader.pop(frame)) {
+                    if (frame.kind != MsgKind::Tabs)
+                        continue;
+                    const Fields fields = decodeFields(frame.body);
+                    if (fieldValue(fields, "panes", "0") == std::to_string(panes) &&
+                        (mode.empty() || fieldValue(fields, "mode") == mode))
+                        return true;
+                }
+            }
+            return false;
+        };
+        auto refused_with = [](TestClient& viewer, const std::string& about) {
+            for (int attempt = 0; attempt < 80; ++attempt) {
+                struct pollfd pfd {viewer.fd, POLLIN, 0};
+                if (::poll(&pfd, 1, 100) > 0) {
+                    char buf[8192];
+                    const ssize_t n = readSome(viewer.fd, buf, sizeof(buf));
+                    if (n > 0)
+                        viewer.reader.append(std::string_view(buf, static_cast<std::size_t>(n)));
+                }
+                Frame frame;
+                while (viewer.reader.pop(frame)) {
+                    if (frame.kind == MsgKind::Error &&
+                        frame.body.find(about) != std::string::npos)
+                        return true;
+                }
+            }
+            return false;
+        };
+
+        expect("a session with a window too narrow to share",
+               createSession("cramped-view", 24, 3));
+        TestClient window;
+        std::string shown;
+        expect("and a window looking at it", attach(window, "cramped-view", 24, 3, shown));
+        expect("one place at a time is asked for",
+               window.send(MsgKind::SetViewMode, encodeFields({{"mode", "tabs"}})));
+        expect("and the tab bar carries that mode", tabs_say(window, 1, "tabs"));
+        // Beside it first: three columns divide, so this place is made with room to
+        // spare. The view lands on the new place, which is where the next ask starts
+        // from — and where the room runs out.
+        expect("a new place is made with room to spare",
+               window.send(MsgKind::NewPane, encodeFields({{"dir", "v"}})));
+        expect("and the bar grows to two", tabs_say(window, 2, "tabs"));
+        // The place in hand now has a cell too narrow to divide side by side, which used
+        // to be a refusal. In the tabs view it is not: the new tab fills the whole window
+        // whatever the tree says, so the ask is obeyed.
+        expect("a new place is made even where the cells are too small to share",
+               window.send(MsgKind::NewPane, encodeFields({{"dir", "v"}})));
+        expect("and the bar grows to three", tabs_say(window, 3, "tabs"));
+        expect("so the session holds three places",
+               waitForValue([&] { return listedPanes("cramped-view") == 3; }, 4000));
+        // Going back to side by side, the places share the window again and the cells are
+        // real: the place just made has nothing to draw in, so the switch is refused with
+        // the reason that is true — and the view never left tabs.
+        expect("going back to side by side is asked for",
+               window.send(MsgKind::SetViewMode, encodeFields({{"mode", "side-by-side"}})));
+        expect("and is refused with a word about the room", refused_with(window, "no room"));
+        expect("and the asking again is asked for",
+               window.send(MsgKind::SetViewMode, encodeFields({{"mode", "side-by-side"}})));
+        expect("and refused too, because the view never left tabs",
+               refused_with(window, "no room"));
+        // Widening the window gives the tree room again, and the same switch is taken.
+        static_cast<void>(
+            window.send(MsgKind::Resize, encodeFields({{"rows", "24"}, {"cols", "80"}})));
+        std::this_thread::sleep_for(std::chrono::milliseconds(400));
+        expect("and once the window is wide enough the switch is taken",
+               window.send(MsgKind::SetViewMode, encodeFields({{"mode", "side-by-side"}})));
+        expect("and the places are shown side by side", tabs_say(window, 3, "side-by-side"));
+        TestClient tidying;
+        if (tidying.connect()) {
+            static_cast<void>(tidying.hello({{"command", "kill"}, {"name", "cramped-view"}}));
+            Frame ack;
+            static_cast<void>(tidying.reply(ack));
+        }
+    }
+
+    {
+        // The refusal is for the way back only. Side by side, a place asked for in a
+        // window too narrow to share it is still refused: there the new place would be a
+        // blank beside the others rather than a tab filling the window.
+        auto refused_with = [](TestClient& viewer, const std::string& about) {
+            for (int attempt = 0; attempt < 80; ++attempt) {
+                struct pollfd pfd {viewer.fd, POLLIN, 0};
+                if (::poll(&pfd, 1, 100) > 0) {
+                    char buf[8192];
+                    const ssize_t n = readSome(viewer.fd, buf, sizeof(buf));
+                    if (n > 0)
+                        viewer.reader.append(std::string_view(buf, static_cast<std::size_t>(n)));
+                }
+                Frame frame;
+                while (viewer.reader.pop(frame)) {
+                    if (frame.kind == MsgKind::Error &&
+                        frame.body.find(about) != std::string::npos)
+                        return true;
+                }
+            }
+            return false;
+        };
+        expect("a session with a window two columns wide", createSession("cramped-side", 24, 2));
+        TestClient window;
+        std::string shown;
+        expect("and a window looking at it", attach(window, "cramped-side", 24, 2, shown));
+        expect("a new place is asked for", window.send(MsgKind::NewPane));
+        expect("and it is refused with a word about widening the window",
+               refused_with(window, "Widen the window"));
+        expect("and the session still holds one place", listedPanes("cramped-side") == 1);
+        TestClient tidying;
+        if (tidying.connect()) {
+            static_cast<void>(tidying.hello({{"command", "kill"}, {"name", "cramped-side"}}));
+            Frame ack;
+            static_cast<void>(tidying.reply(ack));
+        }
+    }
+
+    {
         TestClient lost;
         std::string snapshot;
         std::string error;

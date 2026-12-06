@@ -1679,9 +1679,17 @@ private:
                     int made = -1;
                     {
                         std::lock_guard<std::mutex> lock(record->layout_mutex);
+                        // In the tabs view every place fills the window, so the cells a
+                        // place would have side by side are no limit on making a new one:
+                        // the new tab is shown the whole window whatever the tree says.
+                        // (Kaida: "we should not be limited by size when spawning tabs in
+                        // tab view.") The room is asked about when the view goes back to
+                        // side by side instead, where the cells are real again.
+                        const bool cramped_ok = record->layout.mode == ViewMode::Tabs;
                         made = record->layout.layout.splitPane(leaf, how,
                                                                record->rows.load(),
-                                                               record->cols.load());
+                                                               record->cols.load(),
+                                                               0.5, cramped_ok);
                         // The new place takes half of the place it was made from, and
                         // nothing else moves. Rebalancing the whole tree by leaf count —
                         // which is what this used to do — shrinks a place nobody asked
@@ -1839,9 +1847,42 @@ private:
                                                wanted + "'"}})));
                         break;
                     }
+                    int cramped = -1;
+                    int places = 0;
                     {
                         std::lock_guard<std::mutex> lock(record->layout_mutex);
-                        record->layout.mode = mode;
+                        // Going back to side by side, the places share the window again
+                        // and the cells they get are real. A place made in the tabs view
+                        // can have left the tree with a pane of no cells in it — harmless
+                        // while one place fills the window at a time, and the moment the
+                        // window is shared, a blank nobody can see, type into, or close.
+                        // So the room is asked about here, and the switch is refused with
+                        // the reason that is true rather than made into a screen with a
+                        // hole in it. (Kaida: "just restrict going back in side-by-side
+                        // view if there is not enough space to switch with a refusal
+                        // message.")
+                        if (mode == ViewMode::SideBySide &&
+                            record->layout.mode == ViewMode::Tabs) {
+                            cramped = record->layout.layout.slotWithNoRoom(
+                                record->rows.load(), record->cols.load());
+                            places = static_cast<int>(record->layout.layout.panes().size());
+                        }
+                        if (cramped < 0)
+                            record->layout.mode = mode;
+                    }
+                    if (cramped >= 0) {
+                        static_cast<void>(detail::sendFrame(
+                            fd, MsgKind::Error,
+                            encodeFields({{"message",
+                                           "no room in a " +
+                                               std::to_string(record->rows.load()) + "x" +
+                                               std::to_string(record->cols.load()) +
+                                               " window to show " + std::to_string(places) +
+                                               " places side by side: the pane in place " +
+                                               std::to_string(cramped + 1) +
+                                               " would have nothing to draw in. Widen the "
+                                               "window, or close a place first."}})));
+                        break;
                     }
                     // The sizes go with the view: places that were sharing the window take it
                     // whole, and places that had it to themselves give most of it back. This

@@ -405,8 +405,13 @@ The order, and the reason each step is where it is:
    and a tab view, both reserved since 2026-11-17 so nothing else could take them. Both keys
    are wired (2026-11-23): `NewPane`, `ClosePane` and `SetViewMode` on the wire, refused out
    loud when asked for something that is not there — the last place in a session, or a mode
-   that is neither of the two. A refusal no longer closes the window that caused it and is
-   said along the bottom of it instead; a place shown on its own fills the window, and the
+   that is neither of the two. A new place too is refused out loud when the window is too
+    narrow to share it — but only side by side: in the tabs view every place fills the
+    window, so a new place is never refused for want of size (Kaida, 2026-12-06: "we should
+    not be limited by size when spawning tabs in tab view"), and the room is asked about on
+    the way back instead — switching from tabs to side by side is refused with a word about
+    the window when a place would have nothing to draw in. A refusal no longer closes the
+    window that caused it and is said along the bottom of it instead; a place shown on its own fills the window, and the
    one a window is looking at is marked in the accent. The drawing that follows **Ctrl+Shift+H**
    — the panes' contents side by side, a screen and a connection per pane in the window — is
    built (2026-11-23, step 2 above): pressing H now changes the picture.

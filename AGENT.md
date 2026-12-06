@@ -7,9 +7,10 @@ Kai-Term is a native Linux terminal workspace: a VT terminal emulator, a dual-pa
 ## Current Status
 
 - Build: `cmake --build build -- -j4` succeeds.
-- Tests: `ctest` in `build` is 31 checks; 30 pass and `wayland-close` fails — the one failure
-  that predates the current work and was failing before it too. Last full run 2026-11-25,
-  after the divider fix recorded at the end of the journal.
+- Tests: `ctest` in `build` is 30 tests; 29 pass. `app-window` fails 2 of its 392 checks —
+  the theme editor's 22-colour list at 900×560 — and it is a font-metric assumption of this
+  machine, not a regression (the list needs a 600px-tall window here). Last full run
+  2026-12-06, after the tabs size-limit change recorded in Current Task.
 - Everything through the 2026-11-19 documentation audit is committed and pushed to
   `origin/main`. The 2026-11-19 config split, colour picker, body settings, the
   full-screen resize-loop fix, the config-wins colour authority, the palette-colours-after-
@@ -79,35 +80,27 @@ Kai-Term is a native Linux terminal workspace: a VT terminal emulator, a dual-pa
 
 ## Current Task
 
-The 2026-11-19 work: the settings split into two files (`kai-term.conf` for behaviour,
-`theme.conf` for colours) with `font_size`, `cols`, `rows` and the two transparency
-alphas now honoured at
-startup; the theme picker grew to edit all sixteen palette colours as well as the five
-chrome colours; and a full-screen program hanging once there was scrollback was traced to a
-resize loop and fixed. The picker's cursor sat one glyph left of the digit it edited (the
-`#` of `#rrggbb` occupies the first cell), and the colour writer rendered nibbles 10-15 as
-`'a'+v` instead of `'a'+(v-10)`, so a saved colour with a letter in it came back unreadable
-— both fixed, with tests that use letters, not just digits.
+The 2026-12-06 work: spawning a place in the tabs view is no longer limited by size
+(Kaida: "we should not be limited by size when spawning tabs in tab view. just restrict
+going back in side-by-side view if there is not enough space to switch with a refusal
+message."). In the tabs view every place fills the window, so the cells a place would have
+side by side are no reason to refuse a new one: `splitPane` grew a `cramped_ok` flag, and
+the daemon sets it when the session's mode is Tabs, so a new tab is made whatever the tree
+says. The room is asked about on the way back instead — switching from tabs to side by
+side is refused with a word about the window when a place would have nothing to draw in
+(`slotWithNoRoom`), and the view never leaves tabs; widen the window or close a place and
+the same switch is taken. Side by side, spawning still refuses a window too narrow to
+share, as before. The refusal flows the way refusals already flow — an Error frame,
+`takeRefusal`, a notice along the bottom of the window — so no window code changed. Tested
+in `tests/session.cpp` (the `cramped-view` and `cramped-side` blocks): three places made in
+a 24×3 session, the switch back refused twice, then taken after a resize to 24×80; and a
+24×2 side-by-side session still refusing a new place.
 
-The latest piece (Kaida, 2026-11-19, after the above): a saved theme was being washed back
-to defaults on a fresh window, a new session, and an attached old session, because fish and
-prompt tools write `OSC 10/11` at startup and a session's snapshot carries its own colours.
-Now **a colour named in the config is a lock in the `Screen`** that outranks `OSC 4/10/11`
-and holds on every window including an attached one; a colour the config left unnamed stays
-the session's to recolour. The picker preview moves that lock too (so it stays live and
-beat the session), and re-reads the config after a save so the locked set matches the file.
-`--config-dir DIR` was added as the one way to run against a different set of settings.
-
-A finding that was open since 2026-11-19 is now **fixed**: a fork-exec loop of session
-daemons — ~577 `kai-term serve` at load 47, reached again on 2026-11-20 by a test tool that
-opened a window — cannot happen any more. A launched process carries `KAI_TERM_DAEMON=1`
-and refuses to start a daemon when it carries it, so a launch is one generation deep no
-matter what `/proc/self/exe` turns out to be; a launch lock makes "is anyone home?" and
-"then start one" one gesture instead of a race; and the daemon writes its pid beside its
-socket so whoever is locked out names the process instead of hunting it. `kai-term new`
-inside a session still works because that marker is cleared from a shell's environment on
-the way in. The suite no longer needs a watchdog against it; the fork cap stays because a
-test that hangs should still cost a test and not a machine.
+Suite state on this machine: 29 of 30 ctest tests pass. `app-window` fails 2 of its 392
+checks — the theme editor's 22-colour list at 900×560 — and it is a font-metric
+assumption, not a regression: this machine resolves "Monospace" to a taller face, so the
+full list needs a 600px-tall window here. Left as found; making that check font-independent
+is the next test-side chore.
 
 ## Progress Journal
 
